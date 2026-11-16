@@ -110,6 +110,9 @@ export function HomieApp() {
   const totals = active.map((employee) =>
     employeeTotalsToDate(employee.id, data.absences, settings, today),
   );
+  const monthlyLeaveCounts = new Map(
+    active.map((employee, index) => [employee.id, totals[index]]),
+  );
   const isOff = (id: string) =>
     data.absences.some((a) => a.employeeId === id && a.date === today);
   const filteredEmployees = data.employees.filter(
@@ -348,6 +351,11 @@ export function HomieApp() {
                 </button>
               ))}
             </div>
+            <div className="overview-leave-stats" aria-label="Thống kê nghỉ trong tháng">
+              <span>Đang hoạt động <strong>{active.length}</strong></span>
+              <span>Có phép <strong>{totals.reduce((sum, total) => sum + total.paid, 0)}</strong></span>
+              <span>Không phép <strong>{totals.reduce((sum, total) => sum + total.unpaid, 0)}</strong></span>
+            </div>
             <div className="card employee-list">
               {active
                 .filter(
@@ -360,6 +368,7 @@ export function HomieApp() {
                     key={e.id}
                     employee={e}
                     subtitle={isOff(e.id) ? "● Nghỉ hôm nay" : "Đi làm"}
+                    leaveCounts={monthlyLeaveCounts.get(e.id)}
                     value={`${number(calculateAccruedWorkdaysToDate(e.id, data.absences, settings, today))} công`}
                     onClick={() => {
                       window.scrollTo(0, 0);

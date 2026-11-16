@@ -1025,3 +1025,43 @@ fieldset {
 .app-header-title > button {
   flex-shrink: 0;
 }
+
+.overview-leave-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  background: #eeeef0;
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.overview-leave-stats strong {
+  display: block;
+  color: var(--text);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.row-text > .overview-leave-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.overview-leave-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 3px 7px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.overview-leave-badge.paid {
+  background: #e9f5ec;
+  color: #28663c;
+}
+.overview-leave-badge.unpaid {
+  background: #fbecee;
+  color: #a52c36;
+}
