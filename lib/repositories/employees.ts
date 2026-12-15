@@ -1,6 +1,6 @@
 import type { Employee } from "@/types";
 import { createClient } from "@/lib/supabase/client";
-import { employeeFromRow } from "./mappers";
+import { employeeFromRow, employeeToRow } from "./mappers";
 import { readAll, throwIfError } from "./shared";
 export async function getEmployees() {
   const client = createClient();
@@ -18,7 +18,7 @@ export async function getEmployees() {
 export async function createEmployee(employee: Employee) {
   const { data, error } = await createClient()
     .from("employees")
-    .insert(employee)
+    .insert(employeeToRow(employee))
     .select()
     .single();
   throwIfError(error);
@@ -27,7 +27,7 @@ export async function createEmployee(employee: Employee) {
 export async function updateEmployee(employee: Employee) {
   const { data, error } = await createClient()
     .from("employees")
-    .update({ name: employee.name, active: employee.active })
+    .update(employeeToRow(employee))
     .eq("id", employee.id)
     .select()
     .single();

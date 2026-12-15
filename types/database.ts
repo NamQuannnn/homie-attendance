@@ -4,12 +4,16 @@ export type EmployeeRow = Timestamps & {
   id: string;
   name: string;
   active: boolean;
+  start_date?: string | null;
+  leave_tracking_start?: string | null;
+  leave_opening_balance?: number | null;
 };
 export type AbsenceRow = Timestamps & {
   id: string;
   employee_id: string;
   date: string;
   type: AbsenceType;
+  duration?: "full" | "half";
   note: string | null;
 };
 export type MonthlySettingsRow = Timestamps & {
@@ -29,7 +33,14 @@ export type Database = {
     Tables: {
       employees: Table<
         EmployeeRow,
-        { id?: string; name: string; active?: boolean }
+        {
+          id?: string;
+          name: string;
+          active?: boolean;
+          start_date?: string | null;
+          leave_tracking_start?: string | null;
+          leave_opening_balance?: number | null;
+        }
       >;
       absences: Table<
         AbsenceRow,
@@ -38,6 +49,7 @@ export type Database = {
           employee_id: string;
           date: string;
           type: AbsenceType;
+          duration?: "full" | "half";
           note?: string | null;
         }
       >;

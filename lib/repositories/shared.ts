@@ -29,6 +29,12 @@ export function errorMessage(error: unknown): string {
       code: code || "connection",
       category: error instanceof Error ? error.name : "database",
     });
+  if (code === "P0001")
+    return "Ngày vào làm hoặc ngày nghỉ không hợp lệ: ngày nghỉ phải từ ngày vào làm. Kiểm tra cả lịch sử nghỉ trước khi thay đổi.";
+  if (code === "23514")
+    return "Thông tin ngày vào làm, mốc theo dõi hoặc số dư phép chưa hợp lệ. Vui lòng kiểm tra lại.";
+  if (code === "PGRST204" || code === "42703")
+    return "Database chưa cập nhật trường nhân sự/nghỉ phép. Hãy chạy migration 202612150001_personnel_leave.sql rồi thử lại.";
   if (code === "23505")
     return "Nhân viên đã có ghi nhận nghỉ vào ngày này. Hãy tải lại dữ liệu.";
   if (code === "23503" || code === "23001")

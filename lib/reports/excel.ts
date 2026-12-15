@@ -1,6 +1,11 @@
+import { normalizeAbsenceDuration } from "@/lib/attendance/leave";
 import type { Cell, Sheet } from "write-excel-file/browser";
 import type { AppData, MonthlySettings } from "@/types";
-import { dayWeight, employeeTotalsToDate } from "@/lib/attendance/calculations";
+import {
+  absenceWeight,
+  employeeTotalsToDate,
+  leaveLedger,
+} from "@/lib/attendance/calculations";
 import {
   formatVietnamDate,
   getVietnamToday,
@@ -42,6 +47,8 @@ export function buildAttendanceWorkbook(
       data.absences,
       settings,
       today,
+      employee,
+      data.settings,
     );
     const notes = total.records
       .filter((a) => a.note)
@@ -50,12 +57,35 @@ export function buildAttendanceWorkbook(
     return [
       numeric(index + 1),
       text(employee.name),
-      numeric(settings.standardWorkdays),
+      numeric(total.standard),
       numeric(total.actual),
       numeric(total.totalAbsences),
       numeric(total.paid),
       numeric(total.unpaid),
       text(notes),
+      numeric(total.allocatedPaid),
+      numeric(total.allocatedUnpaid),
+      total.leave.balance === null
+        ? text("Chưa thiết lập")
+        : numeric(total.leave.balance),
+      numeric(total.leave.remaining),
+      ...(total.yearEnd
+        ? [
+            total.yearEnd.leave === null
+              ? text("Cần kiểm tra")
+              : numeric(total.yearEnd.leave),
+            total.yearEnd.payable === null
+              ? text("Cần kiểm tra")
+              : numeric(total.yearEnd.payable),
+            text(
+              total.yearEnd.status === "needs_review"
+                ? "Cần kiểm tra dữ liệu phép"
+                : total.yearEnd.status === "projected"
+                  ? "Dự kiến"
+                  : "Quyết toán cuối năm",
+            ),
+          ]
+        : []),
     ];
   });
   const names = new Map(employees.map((e) => [e.id, e.name]));
@@ -72,19 +102,42 @@ export function buildAttendanceWorkbook(
         ) ||
         a.id.localeCompare(b.id),
     );
-  const detail = absences.map((absence, index) => [
-    numeric(index + 1),
-    text(names.get(absence.employeeId)!),
-    // Excel stores dates as serial numbers, independent of browser/server timezones.
-    {
-      value: parseDateOnly(absence.date).getTime() / 86400000 + 25569,
-      type: Number,
-      format: "dd/mm/yyyy",
-    },
-    text(absence.type === "paid_leave" ? "Nghỉ phép" : "Nghỉ không phép"),
-    numeric(dayWeight(absence.date)),
-    text(absence.note ?? ""),
-  ]);
+  const allocations = new Map(
+    employees.flatMap((employee) =>
+      leaveLedger(employee, data.absences, today, [
+        ...data.settings.filter((value) => value.month !== settings.month),
+        settings,
+      ]).allocations.map((record) => [record.id, record] as const),
+    ),
+  );
+  const detail = absences.map((absence, index) => {
+    const allocation = allocations.get(absence.id);
+    return [
+      numeric(index + 1),
+      text(names.get(absence.employeeId)!),
+      {
+        value: parseDateOnly(absence.date).getTime() / 86400000 + 25569,
+        type: Number,
+        format: "dd/mm/yyyy",
+      },
+      text(
+        allocation?.paid && allocation.unpaid
+          ? "Có phép + không phép"
+          : allocation?.paid
+            ? "Nghỉ phép"
+            : "Nghỉ không phép",
+      ),
+      numeric(absenceWeight(absence)),
+      text(absence.note ?? ""),
+      text(
+        normalizeAbsenceDuration(absence.date, absence.duration) === "half"
+          ? "Nửa ngày"
+          : "Cả ngày",
+      ),
+      numeric(allocation?.paid ?? 0),
+      numeric(allocation?.unpaid ?? 0),
+    ];
+  });
   const columns = (content: Cell[][]) =>
     content[0].map((_, i) => ({
       width: Math.min(
@@ -111,6 +164,17 @@ export function buildAttendanceWorkbook(
       "Nghỉ phép",
       "Nghỉ không phép",
       "Ghi chú",
+      "Phép phân bổ trong tháng",
+      "Công không phép trong tháng",
+      "Phép tích lũy đến thời điểm báo cáo",
+      "Phép còn dùng trong tháng",
+      ...(settings.month.endsWith("-12")
+        ? [
+            `Phép quy đổi cuối năm${today <= `${settings.month}-31` ? " (Dự kiến)" : ""}`,
+            `Tổng công thanh toán${today <= `${settings.month}-31` ? " (Dự kiến)" : ""}`,
+            "Trạng thái quyết toán",
+          ]
+        : []),
     ]),
     ...rows,
   ];
@@ -122,6 +186,9 @@ export function buildAttendanceWorkbook(
       "Loại nghỉ",
       "Công của ngày",
       "Ghi chú",
+      "Thời lượng",
+      "Phép hưởng lương",
+      "Công không phép",
     ]),
     ...detail,
   ];

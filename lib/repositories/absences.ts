@@ -63,6 +63,7 @@ export async function updateAbsence(value: Absence) {
       employee_id: row.employee_id,
       date: row.date,
       type: row.type,
+      duration: row.duration,
       note: row.note,
     })
     .eq("id", value.id)

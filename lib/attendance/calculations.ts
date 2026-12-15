@@ -1,17 +1,10 @@
-import {
-  dateWeekday,
-  datesInMonth,
-  getVietnamToday,
-  parseDateOnly,
-} from "@/lib/date";
-import type { Absence, MonthlySettings } from "@/types";
+import { dayWeight, absenceWeight, leaveLedger } from "./leave";
+export { dayWeight, absenceWeight, leaveLedger } from "./leave";
+import { datesInMonth, getVietnamToday } from "@/lib/date";
+import type { Absence, Employee, MonthlySettings } from "@/types";
 export const number = (n: number) =>
   new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n);
 export { datesInMonth, shiftMonth, monthLabel } from "@/lib/date";
-export function dayWeight(date: string): number {
-  const day = dateWeekday(date);
-  return day === 0 ? 0 : day === 6 ? 0.5 : 1;
-}
 export function standardWorkdays(month: string): number {
   return datesInMonth(month).reduce((sum, date) => sum + dayWeight(date), 0);
 }
@@ -29,7 +22,7 @@ export function employeeTotals(
   const unpaid = records.filter((a) => a.type === "unpaid_leave");
   let allowance = settings.paidLeaveAllowance;
   const deducted = records.reduce((total, a) => {
-    const weight = dayWeight(a.date);
+    const weight = absenceWeight(a);
     if (a.type === "unpaid_leave") return total + weight;
     const covered = Math.min(allowance, weight);
     allowance -= covered;
@@ -51,21 +44,16 @@ export function calculateAccruedWorkdaysToDate(
   absences: Absence[],
   settings: MonthlySettings,
   today = getVietnamToday(),
+  employee?: Employee,
+  settingsHistory: MonthlySettings[] = [],
 ): number {
-  parseDateOnly(today);
-  const dates = datesInMonth(settings.month);
-  const currentMonth = today.slice(0, 7);
-  if (settings.month > currentMonth) return 0;
-  if (settings.month < currentMonth) {
-    return employeeTotals(employeeId, absences, settings).actual;
-  }
-  const elapsedWorkdays = dates
-    .filter((date) => date <= today)
-    .reduce((sum, date) => sum + dayWeight(date), 0);
-  return employeeTotals(
+  return employeeTotalsToDate(
     employeeId,
-    absences.filter((absence) => absence.date <= today),
-    { ...settings, standardWorkdays: elapsedWorkdays },
+    absences,
+    settings,
+    today,
+    employee,
+    settingsHistory,
   ).actual;
 }
 
@@ -75,14 +63,71 @@ export function employeeTotalsToDate(
   absences: Absence[],
   settings: MonthlySettings,
   today = getVietnamToday(),
+  employee?: Employee,
+  settingsHistory: MonthlySettings[] = [],
 ) {
+  const person = employee ?? { id: employeeId, name: "", active: true };
+  const legacy = employeeTotals(employeeId, absences, settings);
+  const ledger = leaveLedger(person, absences, today, [
+    ...settingsHistory.filter((s) => s.month !== settings.month),
+    settings,
+  ]);
+  const allocations = ledger.allocations.filter((a) =>
+    a.date.startsWith(settings.month),
+  );
+  const dates = datesInMonth(settings.month);
+  const eligibleDates = dates.filter(
+    (date) => !person.startDate || date >= person.startDate,
+  );
+  const standard =
+    person.startDate && person.startDate > dates[0]
+      ? eligibleDates.reduce((sum, date) => sum + dayWeight(date), 0)
+      : settings.standardWorkdays;
+  const cutoff = today.slice(0, 7) < settings.month ? "" : today;
+  const baseline =
+    settings.month < today.slice(0, 7)
+      ? standard
+      : eligibleDates
+          .filter((date) => date <= cutoff)
+          .reduce((sum, date) => sum + dayWeight(date), 0);
+  const deducted =
+    allocations
+      .filter((a) => a.date <= cutoff)
+      .reduce((sum, a) => sum + a.unpaid * 4, 0) / 4;
   return {
-    ...employeeTotals(employeeId, absences, settings),
-    actual: calculateAccruedWorkdaysToDate(
-      employeeId,
-      absences,
-      settings,
-      today,
-    ),
+    ...legacy,
+    standard,
+    actual: Math.max(0, baseline - deducted),
+    deducted,
+    allocations,
+    allocatedPaid:
+      allocations.reduce((sum, value) => sum + value.paid * 4, 0) / 4,
+    allocatedUnpaid:
+      allocations.reduce((sum, value) => sum + value.unpaid * 4, 0) / 4,
+    leave: ledger.state(settings.month),
+    yearEnd: ledger.yearEnd(settings.month, Math.max(0, baseline - deducted)),
   };
+}
+
+/** UI lookup always supplies the complete employee; rows cannot omit startDate. */
+export function employeeTotalsMap(
+  employees: Employee[],
+  absences: Absence[],
+  settings: MonthlySettings,
+  today = getVietnamToday(),
+  settingsHistory: MonthlySettings[] = [],
+) {
+  return new Map(
+    employees.map((employee) => [
+      employee.id,
+      employeeTotalsToDate(
+        employee.id,
+        absences,
+        settings,
+        today,
+        employee,
+        settingsHistory,
+      ),
+    ]),
+  );
 }

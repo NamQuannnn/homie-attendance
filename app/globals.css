@@ -1065,3 +1065,28 @@ fieldset {
   background: #fbecee;
   color: #a52c36;
 }
+
+.absence-leave-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.absence-leave-summary > div {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f3f3f5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.absence-leave-summary span {
+  display: block;
+  color: var(--muted);
+}
+.absence-leave-summary strong {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}

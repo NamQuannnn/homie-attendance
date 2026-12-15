@@ -113,3 +113,58 @@ test("report/export actual totals agree across current, past and future months",
     }
   }
 });
+
+test("new personnel report and Excel agree on individual standard, half-days and split leave", () => {
+  const employee = {
+    id: "e",
+    name: "New",
+    active: true,
+    startDate: "2026-10-15",
+    leaveTrackingStart: "2026-10-01",
+    leaveOpeningBalance: 0,
+  };
+  const snapshot: AppData = {
+    employees: [employee],
+    settings: [settings],
+    absences: [
+      {
+        id: "1",
+        employeeId: "e",
+        date: "2026-10-15",
+        type: "paid_leave",
+        duration: "half",
+      },
+      { id: "2", employeeId: "e", date: "2026-10-16", type: "paid_leave" },
+      {
+        id: "3",
+        employeeId: "e",
+        date: "2026-10-17",
+        type: "unpaid_leave",
+        duration: "half",
+      },
+    ],
+  };
+  const report = employeeTotalsToDate(
+    "e",
+    snapshot.absences,
+    settings,
+    "2026-10-17",
+    employee,
+    snapshot.settings,
+  );
+  const workbook = buildAttendanceWorkbook(snapshot, settings, "2026-10-17");
+  const row = workbook[0].data[1];
+  assert.equal((row[2] as { value: number }).value, 13.5);
+  assert.equal((row[3] as { value: number }).value, 1.5);
+  assert.equal((row[3] as { value: number }).value, report.actual);
+  const split = workbook[1].data[2];
+  assert.equal((split[7] as { value: number }).value, 0.5);
+  assert.equal((split[8] as { value: number }).value, 0.5);
+  assert.equal((workbook[1].data[3][4] as { value: number }).value, 0.5);
+});
+
+test("Excel detail allocation uses the same selected legacy allowance as summary", () => {
+  const custom = { ...settings, paidLeaveAllowance: 0.5 };
+  const workbook = buildAttendanceWorkbook(data, custom, "2026-10-06");
+  assert.equal((workbook[1].data[3][8] as { value: number }).value, 1);
+});

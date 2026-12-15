@@ -5,6 +5,7 @@ import {
   absenceFromRow,
   absenceToRow,
   employeeFromRow,
+  employeeToRow,
   settingsFromRow,
 } from "./mappers";
 import { readAll } from "./shared";
@@ -15,7 +16,14 @@ const timestamps = {
 test("database mapping preserves inactive staff and nullable notes", () => {
   assert.deepEqual(
     employeeFromRow({ id: "e", name: "Tên", active: false, ...timestamps }),
-    { id: "e", name: "Tên", active: false },
+    {
+      id: "e",
+      name: "Tên",
+      active: false,
+      startDate: undefined,
+      leaveTrackingStart: undefined,
+      leaveOpeningBalance: undefined,
+    },
   );
   const absence = absenceFromRow({
     id: "a",
@@ -26,6 +34,7 @@ test("database mapping preserves inactive staff and nullable notes", () => {
     ...timestamps,
   });
   assert.equal(absence.employeeId, "e");
+  assert.equal(absence.duration, "full");
   assert.equal(absence.note, undefined);
   assert.equal(absenceToRow(absence).note, null);
   assert.deepEqual(
@@ -64,5 +73,39 @@ test("partial page failures reject the entire snapshot", async () => {
           : { data: null, error },
       ),
     (value) => value === error,
+  );
+});
+
+test("new personnel and half-day fields round trip without fictional legacy dates", () => {
+  const row = {
+    id: "e",
+    name: "New",
+    active: true,
+    start_date: "2026-10-15",
+    leave_tracking_start: "2026-12-01",
+    leave_opening_balance: 2.5,
+    ...timestamps,
+  };
+  assert.deepEqual(employeeToRow(employeeFromRow(row)), {
+    id: row.id,
+    name: row.name,
+    active: true,
+    start_date: row.start_date,
+    leave_tracking_start: row.leave_tracking_start,
+    leave_opening_balance: 2.5,
+  });
+  assert.equal(
+    absenceToRow(
+      absenceFromRow({
+        id: "a",
+        employee_id: "e",
+        date: "2026-12-15",
+        type: "paid_leave",
+        duration: "half",
+        note: null,
+        ...timestamps,
+      }),
+    ).duration,
+    "half",
   );
 });

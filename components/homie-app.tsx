@@ -22,8 +22,8 @@ import {
 } from "@/lib/date";
 import type { Absence, Employee, MonthlySettings } from "@/types";
 import {
-  employeeTotalsToDate,
-  calculateAccruedWorkdaysToDate,
+  employeeTotalsMap,
+  leaveLedger,
   monthLabel,
   number,
   shiftMonth,
@@ -50,6 +50,7 @@ import { Calendar } from "./attendance/calendar";
 import { ExportButton } from "./reports/export-button";
 import { EmptyState } from "./layout/empty-state";
 import { LoadingState, ReportSkeleton } from "./layout/loading-state";
+import { EmployeeForm } from "./employees/employee-form";
 import { EmployeeActions } from "./employees/employee-actions";
 import { ReportCard } from "./reports/report-card";
 type Tab = "home" | "attendance" | "employees" | "reports";
@@ -100,19 +101,29 @@ export function HomieApp() {
     )
     .filter((absence) => absence !== undefined);
   const offToday = todayAbsences.length;
-  const workingToday = active.length - offToday;
+  const workingToday =
+    active.filter(
+      (employee) => !employee.startDate || employee.startDate <= today,
+    ).length - offToday;
   const paidToday = todayAbsences.filter(
     (absence) => absence.type === "paid_leave",
   ).length;
   const unpaidToday = todayAbsences.filter(
     (absence) => absence.type === "unpaid_leave",
   ).length;
-  const totals = active.map((employee) =>
-    employeeTotalsToDate(employee.id, data.absences, settings, today),
+  const monthlyLeaveCounts = employeeTotalsMap(
+    data.employees,
+    data.absences,
+    settings,
+    today,
+    data.settings,
   );
-  const monthlyLeaveCounts = new Map(
-    active.map((employee, index) => [employee.id, totals[index]]),
+  const totals = active.map((employee) => monthlyLeaveCounts.get(employee.id)!);
+  const yearEndMonth = month.endsWith("-12");
+  const yearEndReview = totals.some(
+    (total) => total.yearEnd?.status === "needs_review",
   );
+  const yearEndProjected = today <= `${month}-31`;
   const isOff = (id: string) =>
     data.absences.some((a) => a.employeeId === id && a.date === today);
   const filteredEmployees = data.employees.filter(
@@ -122,9 +133,7 @@ export function HomieApp() {
       e.name.toLocaleLowerCase("vi").includes(search.toLocaleLowerCase("vi")),
   );
   const person = data.employees.find((e) => e.id === detail);
-  const personTotals = person
-    ? employeeTotalsToDate(person.id, data.absences, settings, today)
-    : null;
+  const personTotals = person ? monthlyLeaveCounts.get(person.id) : null;
   function changeMonth(offset: number) {
     const next = shiftMonth(month, offset);
     setMonth(next);
@@ -143,43 +152,56 @@ export function HomieApp() {
   function absenceRows(items: Absence[]) {
     return items.length ? (
       <div className="card">
-        {items.map((a) => (
-          <div className="absence-row" key={a.id}>
-            <span className="avatar small">
-              {data.employees
-                .find((e) => e.id === a.employeeId)
-                ?.name.split(" ")
-                .at(-1)?.[0] ?? "?"}
-            </span>
-            <div className="row-text">
-              <strong>
-                {data.employees.find((e) => e.id === a.employeeId)?.name ??
-                  "Nhân viên đã xóa"}
-              </strong>
-              <span>
-                {a.type === "paid_leave" ? "Nghỉ phép" : "Nghỉ không phép"} ·{" "}
-                {formatVietnamDate(a.date, false)}
-                {a.note && ` · ${a.note}`}
+        {items.map((a) => {
+          const employee = data.employees.find((e) => e.id === a.employeeId);
+          const allocation = employee
+            ? leaveLedger(
+                employee,
+                data.absences,
+                today,
+                data.settings,
+              ).allocations.find((value) => value.id === a.id)
+            : undefined;
+          return (
+            <div className="absence-row" key={a.id}>
+              <span className="avatar small">
+                {data.employees
+                  .find((e) => e.id === a.employeeId)
+                  ?.name.split(" ")
+                  .at(-1)?.[0] ?? "?"}
               </span>
+              <div className="row-text">
+                <strong>
+                  {data.employees.find((e) => e.id === a.employeeId)?.name ??
+                    "Nhân viên đã xóa"}
+                </strong>
+                <span>
+                  {allocation?.duration === "half" ? "Nửa ngày" : "Cả ngày"} ·{" "}
+                  {number(allocation?.paid ?? 0)} có phép ·{" "}
+                  {number(allocation?.unpaid ?? 0)} không phép ·{" "}
+                  {formatVietnamDate(a.date, false)}
+                  {a.note && ` · ${a.note}`}
+                </span>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="Sửa ngày nghỉ"
+                disabled={saving}
+                onClick={() => setModal({ kind: "absence", record: a })}
+              >
+                <Pencil size={16} />
+              </button>
+              <button
+                className="icon-button danger"
+                aria-label="Xóa ngày nghỉ"
+                disabled={saving}
+                onClick={() => deleteAbsence(a.id)}
+              >
+                <Trash2 size={16} />
+              </button>
             </div>
-            <button
-              className="icon-button"
-              aria-label="Sửa ngày nghỉ"
-              disabled={saving}
-              onClick={() => setModal({ kind: "absence", record: a })}
-            >
-              <Pencil size={16} />
-            </button>
-            <button
-              className="icon-button danger"
-              aria-label="Xóa ngày nghỉ"
-              disabled={saving}
-              onClick={() => deleteAbsence(a.id)}
-            >
-              <Trash2 size={16} />
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
     ) : (
       <div className="empty card">
@@ -351,10 +373,25 @@ export function HomieApp() {
                 </button>
               ))}
             </div>
-            <div className="overview-leave-stats" aria-label="Thống kê nghỉ trong tháng">
-              <span>Đang hoạt động <strong>{active.length}</strong></span>
-              <span>Có phép <strong>{totals.reduce((sum, total) => sum + total.paid, 0)}</strong></span>
-              <span>Không phép <strong>{totals.reduce((sum, total) => sum + total.unpaid, 0)}</strong></span>
+            <div
+              className="overview-leave-stats"
+              aria-label="Thống kê nghỉ trong tháng"
+            >
+              <span>
+                Đang hoạt động <strong>{active.length}</strong>
+              </span>
+              <span>
+                Có phép{" "}
+                <strong>
+                  {totals.reduce((sum, total) => sum + total.paid, 0)}
+                </strong>
+              </span>
+              <span>
+                Không phép{" "}
+                <strong>
+                  {totals.reduce((sum, total) => sum + total.unpaid, 0)}
+                </strong>
+              </span>
             </div>
             <div className="card employee-list">
               {active
@@ -367,9 +404,18 @@ export function HomieApp() {
                   <EmployeeRow
                     key={e.id}
                     employee={e}
-                    subtitle={isOff(e.id) ? "● Nghỉ hôm nay" : "Đi làm"}
+                    subtitle={
+                      e.startDate && e.startDate > today
+                        ? "Chưa vào làm"
+                        : isOff(e.id)
+                          ? "● Nghỉ hôm nay"
+                          : "Đi làm"
+                    }
                     leaveCounts={monthlyLeaveCounts.get(e.id)}
-                    value={`${number(calculateAccruedWorkdaysToDate(e.id, data.absences, settings, today))} công`}
+                    value={`${number(monthlyLeaveCounts.get(e.id)?.actual ?? 0)} công`}
+                    leaveInfo={
+                      !e.startDate ? "Cần bổ sung ngày vào làm" : undefined
+                    }
                     onClick={() => {
                       window.scrollTo(0, 0);
                       setDetail(e.id);
@@ -420,8 +466,9 @@ export function HomieApp() {
             </div>
             {absenceRows(data.absences.filter((a) => a.date === selected))}
             <div className="info">
-              Mỗi tháng có {number(settings.paidLeaveAllowance)} công phép hưởng
-              lương. Nghỉ không phép được trừ theo lịch.
+              Phép được cộng dồn từ tháng vào làm, sử dụng tối đa 1 ngày/tháng.
+              Phần nghỉ vượt hạn mức được tính không phép theo lịch và thời
+              lượng nghỉ.
             </div>
           </>
         )}
@@ -457,7 +504,7 @@ export function HomieApp() {
               <div className="summary-grid">
                 <div className="card metric">
                   <span>Công chuẩn tháng</span>
-                  <strong>{number(settings.standardWorkdays)}</strong>
+                  <strong>{number(personTotals.standard)}</strong>
                 </div>
                 <div className="card metric">
                   <span>Công hiện tại</span>
@@ -474,6 +521,27 @@ export function HomieApp() {
               </div>
               <div className="section-heading">
                 <h2>Ngày nghỉ trong tháng</h2>
+              </div>
+              <div className="info">
+                <p>
+                  Ngày vào làm:{" "}
+                  {person.startDate
+                    ? formatVietnamDate(person.startDate)
+                    : "Cần bổ sung"}
+                </p>
+                <p>Phép đã dùng: {number(personTotals.leave.used)} ngày</p>
+                <p>
+                  Phép tích lũy:{" "}
+                  {personTotals.leave.balance === null
+                    ? "Chưa thiết lập"
+                    : `${number(personTotals.leave.balance)} ngày`}
+                </p>
+                <p>
+                  Còn dùng tháng này:{" "}
+                  {personTotals.leave.balance === null
+                    ? "Chưa thiết lập"
+                    : `${number(personTotals.leave.remaining)} ngày`}
+                </p>
               </div>
               {absenceRows(personTotals.records)}
               <EmployeeActions
@@ -559,18 +627,14 @@ export function HomieApp() {
               </div>
               <div className="card">
                 {filteredEmployees.map((e) => {
-                  const t = employeeTotalsToDate(
-                    e.id,
-                    data.absences,
-                    settings,
-                    today,
-                  );
+                  const t = monthlyLeaveCounts.get(e.id)!;
                   return (
                     <EmployeeRow
                       key={e.id}
                       employee={e}
                       subtitle={`${e.active ? "Đang hoạt động" : "Ngừng hoạt động"} · ${t.totalAbsences} ngày nghỉ`}
                       value={`${number(t.actual)} công`}
+                      leaveInfo={`${!e.startDate ? "Cần bổ sung ngày vào làm · " : ""}Phép tích lũy: ${t.leave.balance === null ? "Chưa thiết lập" : `${number(t.leave.balance)} ngày`} · Tháng này: ${t.leave.balance === null ? "Chưa thiết lập" : `${number(t.leave.remaining)} ngày`}`}
                       onClick={() => setDetail(e.id)}
                     />
                   );
@@ -601,7 +665,7 @@ export function HomieApp() {
                 <strong>{active.length}</strong>
               </div>
               <div className="card metric">
-                <span>Tổng ngày công</span>
+                <span>{yearEndMonth ? "Công thực tế" : "Tổng ngày công"}</span>
                 <strong>
                   {number(totals.reduce((sum, total) => sum + total.actual, 0))}
                 </strong>
@@ -615,6 +679,44 @@ export function HomieApp() {
                 <strong>{totals.reduce((s, t) => s + t.unpaid, 0)}</strong>
               </div>
             </div>
+            {yearEndMonth && (
+              <div className="summary-grid two">
+                <div className="card metric">
+                  <span>
+                    Phép quy đổi cuối năm{yearEndProjected ? " · Dự kiến" : ""}
+                  </span>
+                  {yearEndReview ? (
+                    <p>Cần kiểm tra</p>
+                  ) : (
+                    <strong>
+                      {number(
+                        totals.reduce(
+                          (sum, total) => sum + (total.yearEnd?.leave ?? 0),
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  )}
+                </div>
+                <div className="card metric">
+                  <span>
+                    Tổng công thanh toán{yearEndProjected ? " · Dự kiến" : ""}
+                  </span>
+                  {yearEndReview ? (
+                    <p>Cần kiểm tra</p>
+                  ) : (
+                    <strong>
+                      {number(
+                        totals.reduce(
+                          (sum, total) => sum + (total.yearEnd?.payable ?? 0),
+                          0,
+                        ),
+                      )}
+                    </strong>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="section-heading">
               <h2>Chi tiết từng nhân viên</h2>
               <ExportButton
@@ -645,6 +747,7 @@ export function HomieApp() {
                   absences={data.absences}
                   settings={settings}
                   today={today}
+                  settingsHistory={data.settings}
                 />
               ))}
             </div>
@@ -701,6 +804,9 @@ export function HomieApp() {
               date={selected}
               record={modal.record}
               saving={saving}
+              absences={data.absences}
+              settings={data.settings}
+              today={today}
               onSave={async (record) => {
                 if (
                   data.absences.some(
@@ -711,6 +817,11 @@ export function HomieApp() {
                   )
                 )
                   return "Nhân viên đã có ghi nhận nghỉ vào ngày này.";
+                const employee = data.employees.find(
+                  (e) => e.id === record.employeeId,
+                );
+                if (employee?.startDate && record.date < employee.startDate)
+                  return "Ngày nghỉ phải từ ngày vào làm.";
                 const result = await mutate(
                   () =>
                     modal.record
@@ -791,7 +902,9 @@ export function HomieApp() {
                 </label>
                 <p className="form-help">
                   Có thể điều chỉnh công chuẩn cho ngày lễ hoặc lịch đặc biệt.
-                  Phép dư không chuyển tháng.
+                  Nhân viên đã thiết lập theo dõi được cộng 1 ngày mỗi tháng,
+                  cộng dồn và chỉ dùng tối đa 1 ngày/tháng. Hạn mức bên trên chỉ
+                  áp dụng cho lịch sử chưa có mốc theo dõi.
                 </p>
                 <button className="button primary full" disabled={saving}>
                   {saving ? "Đang lưu…" : "Lưu cài đặt"}
@@ -799,18 +912,11 @@ export function HomieApp() {
               </fieldset>
             </form>
           ) : (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                const name = String(f.get("name")).trim();
-                if (!name) return;
-                const employee = {
-                  id: modal.employee?.id ?? crypto.randomUUID(),
-                  name,
-                  active: f.get("active") === "on",
-                };
-                if (saving) return;
+            <EmployeeForm
+              employee={modal.employee}
+              absences={data.absences}
+              saving={saving}
+              onSave={async (employee) => {
                 const result = await mutate(
                   () =>
                     modal.employee
@@ -819,41 +925,18 @@ export function HomieApp() {
                   (previous, saved) => ({
                     ...previous,
                     employees: modal.employee
-                      ? previous.employees.map((v) =>
-                          v.id === saved.id ? saved : v,
+                      ? previous.employees.map((value) =>
+                          value.id === saved.id ? saved : value,
                         )
                       : [...previous.employees, saved],
                   }),
                 );
-                if (result) return;
+                if (result) return result;
                 setMessage("Đã lưu nhân viên trên Supabase");
                 setModal(null);
+                return "";
               }}
-            >
-              <fieldset disabled={saving}>
-                <label className="field">
-                  Họ và tên
-                  <input
-                    name="name"
-                    required
-                    maxLength={100}
-                    defaultValue={modal.employee?.name}
-                    placeholder="Nhập họ và tên"
-                  />
-                </label>
-                <label className="checkbox">
-                  <input
-                    name="active"
-                    type="checkbox"
-                    defaultChecked={modal.employee?.active ?? true}
-                  />{" "}
-                  Đang hoạt động
-                </label>
-                <button className="button primary full" disabled={saving}>
-                  {saving ? "Đang lưu…" : "Lưu nhân viên"}
-                </button>
-              </fieldset>
-            </form>
+            />
           )}
         </Sheet>
       )}

@@ -5,11 +5,13 @@ export function EmployeeRow({
   subtitle,
   value,
   leaveCounts,
+  leaveInfo,
   onClick,
 }: {
   employee: Employee;
   subtitle: string;
   value: string;
+  leaveInfo?: string;
   leaveCounts?: { paid: number; unpaid: number };
   onClick: () => void;
 }) {
@@ -25,10 +27,15 @@ export function EmployeeRow({
       <span className="row-text">
         <strong>{employee.name}</strong>
         <span>{subtitle}</span>
+        {leaveInfo && <span>{leaveInfo}</span>}
         {leaveCounts && (
           <span className="overview-leave-badges">
-            <span className="overview-leave-badge paid">Có phép: {leaveCounts.paid}</span>
-            <span className="overview-leave-badge unpaid">Không phép: {leaveCounts.unpaid}</span>
+            <span className="overview-leave-badge paid">
+              Có phép: {leaveCounts.paid}
+            </span>
+            <span className="overview-leave-badge unpaid">
+              Không phép: {leaveCounts.unpaid}
+            </span>
           </span>
         )}
       </span>
